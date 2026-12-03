@@ -14,8 +14,8 @@ const workspace: Workspace = {
   },
 };
 const service: Service = { id: "service", workspaceId: workspace.id, title: "Session", durationMins: 60, bufferMins: 15, capacity: 1, price: 0, color: "#38bdf8" };
-function booking(startTime: string, endTime: string, date = "2026-12-07"): Booking {
-  return { id: crypto.randomUUID(), workspaceId: workspace.id, clientId: "client", serviceId: service.id, date, startTime, endTime, stageId: "scheduled", price: 0, isPaid: false, createdAt: "2026-01-01T00:00:00.000Z" };
+function booking(startTime: string, endTime: string, date = "2026-12-07", serviceId = service.id): Booking {
+  return { id: crypto.randomUUID(), workspaceId: workspace.id, clientId: "client", serviceId, date, startTime, endTime, stageId: "scheduled", price: 0, isPaid: false, createdAt: "2026-01-01T00:00:00.000Z" };
 }
 
 describe("getAvailableSlots", () => {
@@ -32,6 +32,11 @@ describe("getAvailableSlots", () => {
     const slots = getAvailableSlots({ workspace, service, date: "2026-12-07", existingBookings: [booking("10:05", "10:14")] });
     expect(slots[0].isAvailable).toBe(false);
     expect(slots[1].isAvailable).toBe(true);
+  });
+
+  it("does not count bookings for a different service against this service capacity", () => {
+    const slots = getAvailableSlots({ workspace, service, date: "2026-12-07", existingBookings: [booking("09:00", "10:00", "2026-12-07", "another-service")] });
+    expect(slots[0]).toMatchObject({ availableSpots: 1, isAvailable: true });
   });
 
   it("allows capacity until all spots are occupied", () => {

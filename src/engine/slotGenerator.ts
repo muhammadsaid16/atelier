@@ -8,7 +8,7 @@ export function getAvailableSlots({ workspace, service, date, existingBookings }
   const toMinutes = (time: string) => { const [h, m] = time.split(":").map(Number); return h * 60 + m; };
   const start = toMinutes(day.start), end = toMinutes(day.end), step = service.durationMins + Math.max(0, service.bufferMins);
   if (!Number.isFinite(start) || !Number.isFinite(end) || step <= 0 || end <= start) return [];
-  const bookings = existingBookings.filter((booking) => booking.date === date);
+  const bookings = existingBookings.filter((booking) => booking.workspaceId === workspace.id && booking.serviceId === service.id && booking.date === date);
   const slots: AvailableSlot[] = [];
   for (let cursor = start; cursor + step <= end; cursor += step) {
     const finish = cursor + service.durationMins;

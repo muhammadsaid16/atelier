@@ -54,7 +54,7 @@ export function ClientApp() {
           <div className="mt-7 flex h-[142px] items-end justify-between gap-2" role="img" aria-label={`Bookings per day over the last week: ${thisWeek.map((item) => `${item.day} ${item.count}`).join(", ")}`}>
             {thisWeek.map((item, index) => <div key={item.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2"><span className="text-[10px] tabular-nums text-[var(--text-muted)]">{item.count || ""}</span><div className="flex h-[96px] w-full items-end overflow-hidden rounded-md bg-[var(--surface-chart)]"><div className={`w-full rounded-md transition-[height] duration-300 ${index === thisWeek.length - 1 ? "bg-[var(--brand-primary)]" : "bg-[var(--surface-chart-bar)]"}`} style={{ height: `${item.count ? Math.max(16, item.count / weekMax * 100) : 4}%` }} /></div><span className="text-[10px] font-medium text-[var(--text-faint)]">{item.day}</span></div>)}
           </div>
-          <div className="mt-5 flex items-center justify-between border-t border-[var(--line-soft)] pt-4 text-[12px]"><span className="text-[var(--text-muted)]">Total this week</span><span className="font-semibold tabular-nums">{thisWeek.reduce((total, day) => total + day.count, 0)} bookings</span></div>
+          <div className="mt-5 flex items-center justify-between border-t border-[var(--line-soft)] pt-4 text-[12px]"><span className="text-[var(--text-muted)]">Total · past 7 days</span><span className="font-semibold tabular-nums">{thisWeek.reduce((total, day) => total + day.count, 0)} bookings</span></div>
         </section>
       </div>
 
