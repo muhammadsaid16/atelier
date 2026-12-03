@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from "dexie";
 import type { Booking, Client, Service, Workspace } from "./schema";
+import { parseDatabaseBackup } from "./backupSchema";
 
 export class CustomBookingDatabase extends Dexie {
   workspaces!: EntityTable<Workspace, "id">;
@@ -28,14 +29,14 @@ export async function exportDatabase() {
 }
 
 export async function importDatabase(value: unknown) {
-  if (!value || typeof value !== "object") throw new Error("This backup file is not valid.");
-  const data = value as Record<string, unknown>;
-  const tableNames = ["workspaces", "services", "clients", "bookings"] as const;
-  if (data.format !== "custom-booking-os" || data.version !== 1 || !tableNames.every((name) => Array.isArray(data[name]))) {
-    throw new Error("This backup file is not a supported CustomBookingOS export.");
-  }
+  const data = parseDatabaseBackup(value);
   await db.transaction("rw", db.workspaces, db.services, db.clients, db.bookings, async () => {
     await Promise.all([db.workspaces.clear(), db.services.clear(), db.clients.clear(), db.bookings.clear()]);
-    await Promise.all(tableNames.map((name) => db.table(name).bulkPut(data[name] as never[])));
+    await Promise.all([
+      db.workspaces.bulkPut(data.workspaces),
+      db.services.bulkPut(data.services),
+      db.clients.bulkPut(data.clients),
+      db.bookings.bulkPut(data.bookings),
+    ]);
   });
 }
