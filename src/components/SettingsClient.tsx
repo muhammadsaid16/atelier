@@ -21,10 +21,12 @@ export function SettingsClient() {
   const activeId = useWorkspaceStore((store) => store.activeWorkspaceId);
   const theme = useWorkspaceStore((store) => store.theme);
   const setTheme = useWorkspaceStore((store) => store.setTheme);
+  const setActiveWorkspace = useWorkspaceStore((store) => store.setActiveWorkspace);
   const workspace = useLiveQuery(() => activeId ? db.workspaces.get(activeId) : undefined, [activeId]);
   const services = useLiveQuery(() => activeId ? db.services.where("workspaceId").equals(activeId).toArray() : [], [activeId]) ?? [];
   const fileInput = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
+  const [noticeIsError, setNoticeIsError] = useState(false);
   const [fieldType, setFieldType] = useState<CustomFieldType>("text");
   const [fieldLabel, setFieldLabel] = useState("");
   const [stageLabel, setStageLabel] = useState("");
@@ -33,19 +35,51 @@ export function SettingsClient() {
 
   if (!workspace) return <div className="panel grid min-h-64 place-items-center text-[14px] text-[var(--text-muted)]">Loading workspace settings…</div>;
   const current = workspace;
-  const save = (changes: Partial<typeof current>) => db.workspaces.update(current.id, changes);
+  const save = async (changes: Partial<typeof current>) => {
+    if (changes.workingHours && Object.values(changes.workingHours).some((day) => day.enabled && day.start >= day.end)) {
+      setNoticeIsError(true);
+      setNotice("An open day must close after it opens.");
+      return false;
+    }
+    try {
+      const updated = await db.workspaces.update(current.id, changes);
+      if (!updated) throw new Error("Workspace not found");
+      setNoticeIsError(false);
+      setNotice("");
+      return true;
+    } catch {
+      setNoticeIsError(true);
+      setNotice("Settings could not be saved. Check available storage and try again.");
+      return false;
+    }
+  };
+  const persist = async (write: () => Promise<unknown>) => {
+    try {
+      await write();
+      setNotice("");
+      setNoticeIsError(false);
+    } catch {
+      setNoticeIsError(true);
+      setNotice("Changes could not be saved. Check available storage and try again.");
+    }
+  };
   const updateField = (id: string, changes: Partial<CustomFieldDef>) => save({ customFields: current.customFields.map((field) => field.id === id ? { ...field, ...changes } : field) });
 
   async function exportBackup() {
-    const data = await exportDatabase();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `atelier-os-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setNotice("Backup downloaded. Keep it somewhere safe.");
+    try {
+      const data = await exportDatabase();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `atelier-os-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setNoticeIsError(false);
+      setNotice("Backup downloaded. Keep it somewhere safe.");
+    } catch {
+      setNoticeIsError(true);
+      setNotice("The backup could not be exported. Check available storage and try again.");
+    }
   }
 
   async function restoreBackup(event: ChangeEvent<HTMLInputElement>) {
@@ -54,13 +88,16 @@ export function SettingsClient() {
     if (!window.confirm("Restoring replaces all workspace data on this device. Continue?")) { event.target.value = ""; return; }
     try {
       await importDatabase(JSON.parse(await file.text()));
-      const restored = await db.workspaces.get(current.id);
+      const restored = await db.workspaces.get(current.id) ?? await db.workspaces.toCollection().first();
       if (restored) {
-        document.documentElement.style.setProperty("--brand-primary", restored.primaryColor);
-        document.documentElement.style.setProperty("--brand-primary-value", restored.primaryColor);
+        setActiveWorkspace(restored.id, restored.primaryColor);
+      } else {
+        setActiveWorkspace(null);
       }
+      setNoticeIsError(false);
       setNotice("Backup restored successfully.");
     } catch (error) {
+      setNoticeIsError(true);
       setNotice(error instanceof Error ? error.message : "We couldn’t restore this backup. Choose a valid Atelier OS JSON export.");
     } finally { event.target.value = ""; }
   }
@@ -70,7 +107,7 @@ export function SettingsClient() {
     if (!text) return;
     const key = text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || `field_${Date.now()}`;
     const field: CustomFieldDef = { id: crypto.randomUUID(), key: `${key}_${Math.random().toString(36).slice(2, 5)}`, label: text, type: fieldType, required: false, showInBooking: false, ...(fieldType === "select" ? { options: ["Option 1", "Option 2"] } : {}) };
-    await save({ customFields: [...current.customFields, field] });
+    if (!await save({ customFields: [...current.customFields, field] })) return;
     setFieldLabel("");
     setNotice("Client field added.");
   }
@@ -79,9 +116,42 @@ export function SettingsClient() {
     const title = serviceTitle.trim();
     if (!title) return;
     const service: Service = { id: crypto.randomUUID(), workspaceId: current.id, title, durationMins: 60, bufferMins: 0, capacity: 1, price: 0, color: current.primaryColor };
-    await db.services.add(service);
-    setServiceTitle("");
-    setNotice("Service added.");
+    try {
+      await db.services.add(service);
+      setServiceTitle("");
+      setNoticeIsError(false);
+      setNotice("Service added.");
+    } catch {
+      setNoticeIsError(true);
+      setNotice("Service could not be saved. Check available storage and try again.");
+    }
+  }
+
+  async function removeStage(stageId: string) {
+    const remainingStages = current.pipelineStages.filter((stage) => stage.id !== stageId);
+    try {
+      await db.transaction("rw", db.workspaces, db.bookings, async () => {
+        await db.workspaces.update(current.id, { pipelineStages: remainingStages });
+        await db.bookings.where("workspaceId").equals(current.id).filter((booking) => booking.stageId === stageId).modify({ stageId: remainingStages[0]?.id ?? "scheduled" });
+      });
+      setNoticeIsError(false);
+      setNotice("Booking stage removed.");
+    } catch {
+      setNoticeIsError(true);
+      setNotice("The stage could not be removed. Check available storage and try again.");
+    }
+  }
+
+  function updateServiceNumber(serviceId: string, field: "durationMins" | "bufferMins" | "capacity" | "price", rawValue: string) {
+    if (rawValue === "") return;
+    const numericValue = Number(rawValue);
+    if (!Number.isFinite(numericValue)) return;
+    const value = field === "durationMins" ? Math.max(5, Math.floor(numericValue))
+      : field === "capacity" ? Math.max(1, Math.floor(numericValue))
+        : field === "bufferMins" ? Math.max(0, Math.floor(numericValue))
+          : Math.max(0, numericValue);
+    const changes: Partial<Service> = { [field]: value };
+    void persist(() => db.services.update(serviceId, changes));
   }
 
   return (
@@ -148,12 +218,12 @@ export function SettingsClient() {
           <section id="services" className="panel scroll-mt-28 p-5 sm:p-6">
             <SectionHeader title="Services" description="Set duration, price, and capacity for each booking type." />
             {services.length ? <div className="space-y-3">{services.map((service) => <div key={service.id} className="grid gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-3 sm:grid-cols-[minmax(0,1.3fr)_100px_95px_95px_125px_auto] sm:items-end">
-              <SettingInput label="Service name"><input className="field-control mt-1.5 !min-h-10" value={service.title} onChange={(event) => void db.services.update(service.id, { title: event.target.value })} /></SettingInput>
-              <SettingInput label="Minutes"><input type="number" min={5} step={5} className="field-control mt-1.5 !min-h-10" value={service.durationMins} onChange={(event) => void db.services.update(service.id, { durationMins: Math.max(5, Number(event.target.value)) })} /></SettingInput>
-              <SettingInput label="Buffer"><input type="number" min={0} step={5} className="field-control mt-1.5 !min-h-10" value={service.bufferMins} onChange={(event) => void db.services.update(service.id, { bufferMins: Math.max(0, Number(event.target.value)) })} /></SettingInput>
-              <SettingInput label="Capacity"><input type="number" min={1} step={1} className="field-control mt-1.5 !min-h-10" value={service.capacity} onChange={(event) => void db.services.update(service.id, { capacity: Math.max(1, Number(event.target.value)) })} /></SettingInput>
-              <SettingInput label={`Price (${current.currency})`}><input type="number" min={0} step="any" className="field-control mt-1.5 !min-h-10" value={service.price} onChange={(event) => void db.services.update(service.id, { price: Math.max(0, Number(event.target.value)) })} /></SettingInput>
-              <button type="button" aria-label={`Remove ${service.title}`} title="Remove service" onClick={() => { if (window.confirm(`Remove ${service.title}? Existing bookings will remain in your records.`)) void db.services.delete(service.id); }} className="icon-button !min-h-10 !min-w-10 justify-self-end text-[var(--text-faint)] hover:!text-[var(--danger)]"><Trash2 size={16} aria-hidden="true" /></button>
+              <SettingInput label="Service name"><input className="field-control mt-1.5 !min-h-10" value={service.title} onChange={(event) => void persist(() => db.services.update(service.id, { title: event.target.value }))} /></SettingInput>
+              <SettingInput label="Minutes"><input type="number" min={5} step={5} className="field-control mt-1.5 !min-h-10" value={service.durationMins} onChange={(event) => updateServiceNumber(service.id, "durationMins", event.target.value)} /></SettingInput>
+              <SettingInput label="Buffer"><input type="number" min={0} step={5} className="field-control mt-1.5 !min-h-10" value={service.bufferMins} onChange={(event) => updateServiceNumber(service.id, "bufferMins", event.target.value)} /></SettingInput>
+              <SettingInput label="Capacity"><input type="number" min={1} step={1} className="field-control mt-1.5 !min-h-10" value={service.capacity} onChange={(event) => updateServiceNumber(service.id, "capacity", event.target.value)} /></SettingInput>
+              <SettingInput label={`Price (${current.currency})`}><input type="number" min={0} step="any" className="field-control mt-1.5 !min-h-10" value={service.price} onChange={(event) => updateServiceNumber(service.id, "price", event.target.value)} /></SettingInput>
+              <button type="button" aria-label={`Remove ${service.title}`} title="Remove service" onClick={() => { if (window.confirm(`Remove ${service.title}? Existing bookings will remain in your records.`)) void persist(() => db.services.delete(service.id)); }} className="icon-button !min-h-10 !min-w-10 justify-self-end text-[var(--text-faint)] hover:!text-[var(--danger)]"><Trash2 size={16} aria-hidden="true" /></button>
             </div>)}</div> : <EmptyHint text="No services yet. Add the first one below." />}
             <div className="mt-4 flex flex-col gap-2 sm:flex-row"><label className="field-label flex-1">New service name<input className="field-control mt-1.5" value={serviceTitle} onChange={(event) => setServiceTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addService(); } }} placeholder="e.g. Initial consultation" /></label><button type="button" onClick={() => void addService()} className="btn btn-secondary self-end"><Plus size={15} aria-hidden="true" /> Add service</button></div>
           </section>
@@ -175,7 +245,7 @@ export function SettingsClient() {
               <label className="sr-only" htmlFor={`stage-color-${stage.id}`}>Color for {stage.label}</label><input id={`stage-color-${stage.id}`} type="color" className="size-9 cursor-pointer rounded-lg border border-[var(--line)] bg-transparent p-1" value={stage.color} onChange={(event) => void save({ pipelineStages: current.pipelineStages.map((item) => item.id === stage.id ? { ...item, color: event.target.value } : item) })} />
               <label className="sr-only" htmlFor={`stage-label-${stage.id}`}>Stage label</label><input id={`stage-label-${stage.id}`} className="h-10 min-w-[130px] flex-1 bg-transparent px-1 text-[13px] font-medium outline-none" value={stage.label} onChange={(event) => void save({ pipelineStages: current.pipelineStages.map((item) => item.id === stage.id ? { ...item, label: event.target.value } : item) })} />
               <span className="mr-auto rounded-full border border-[var(--line)] bg-[var(--surface-2)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]"><span className="mr-1.5 inline-block size-1.5 rounded-full" style={{ backgroundColor: stage.color }} />Stage {index + 1}</span>
-              <button type="button" aria-label={`Move ${stage.label} up`} disabled={index === 0} onClick={() => moveStage(index, -1)} className="icon-button !min-h-9 !min-w-9"><ArrowUp size={15} aria-hidden="true" /></button><button type="button" aria-label={`Move ${stage.label} down`} disabled={index === current.pipelineStages.length - 1} onClick={() => moveStage(index, 1)} className="icon-button !min-h-9 !min-w-9"><ArrowDown size={15} aria-hidden="true" /></button><button type="button" aria-label={`Delete ${stage.label}`} onClick={() => { if (window.confirm(`Remove the “${stage.label}” stage? Existing bookings using it will fall back to the first stage.`)) void save({ pipelineStages: current.pipelineStages.filter((item) => item.id !== stage.id) }); }} className="icon-button !min-h-9 !min-w-9 text-[var(--text-faint)] hover:!text-[var(--danger)]"><Trash2 size={15} aria-hidden="true" /></button>
+              <button type="button" aria-label={`Move ${stage.label} up`} disabled={index === 0} onClick={() => moveStage(index, -1)} className="icon-button !min-h-9 !min-w-9"><ArrowUp size={15} aria-hidden="true" /></button><button type="button" aria-label={`Move ${stage.label} down`} disabled={index === current.pipelineStages.length - 1} onClick={() => moveStage(index, 1)} className="icon-button !min-h-9 !min-w-9"><ArrowDown size={15} aria-hidden="true" /></button><button type="button" aria-label={`Delete ${stage.label}`} onClick={() => { if (window.confirm(`Remove the “${stage.label}” stage? Existing bookings using it will move to the first remaining stage.`)) void removeStage(stage.id); }} className="icon-button !min-h-9 !min-w-9 text-[var(--text-faint)] hover:!text-[var(--danger)]"><Trash2 size={15} aria-hidden="true" /></button>
             </div>)}</div> : <EmptyHint text="Add a stage to keep bookings moving through your process." />}
             <div className="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_88px_auto]">
               <label className="field-label min-w-0">New stage<input className="field-control mt-1.5" value={stageLabel} onChange={(event) => setStageLabel(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addStage(); } }} placeholder="e.g. Confirmed" /></label>
@@ -186,8 +256,8 @@ export function SettingsClient() {
 
           <section id="backup" className="panel scroll-mt-28 p-5 sm:p-6">
             <SectionHeader title="Backup & restore" description="Take a portable copy of everything stored in this browser." />
-            <div className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-4 sm:flex-row sm:items-center sm:p-5"><div className="max-w-[440px]"><h3 className="text-[13px] font-semibold">Your records, in your hands</h3><p className="mt-1.5 text-[12px] leading-5 text-[var(--text-muted)]">Export workspaces, services, clients, and bookings as JSON. Restoring a backup replaces the data currently on this device.</p></div><div className="flex shrink-0 flex-wrap gap-2"><button type="button" onClick={() => void exportBackup()} className="btn btn-secondary"><Download size={15} aria-hidden="true" /> Export JSON</button><button type="button" onClick={() => fileInput.current?.click()} className="btn btn-primary"><Upload size={15} aria-hidden="true" /> Restore backup</button><input ref={fileInput} type="file" accept="application/json,.json" onChange={(event) => void restoreBackup(event)} className="sr-only" /></div></div>
-            {notice && <div role="status" aria-live="polite" className="mt-4 flex min-h-11 items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3.5 py-2 text-[12px] text-[var(--text-secondary)]"><Check size={15} className="shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />{notice}<button type="button" aria-label="Dismiss message" onClick={() => setNotice("")} className="icon-button ml-auto !min-h-8 !min-w-8">×</button></div>}
+            <div className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-4 sm:flex-row sm:items-center sm:p-5"><div className="max-w-[440px]"><h3 className="text-[13px] font-semibold">Your records, in your hands</h3><p className="mt-1.5 text-[12px] leading-5 text-[var(--text-muted)]">Export workspaces, services, clients, and bookings as JSON. Restoring a backup replaces the data currently on this device.</p><p className="mt-2 text-[11px] leading-5 text-[var(--text-muted)]">Data in this browser and exported backup files are not encrypted by the app. They may contain private client or health information, so secure this device and any backup copies.</p></div><div className="flex shrink-0 flex-wrap gap-2"><button type="button" onClick={() => void exportBackup()} className="btn btn-secondary"><Download size={15} aria-hidden="true" /> Export JSON</button><button type="button" onClick={() => fileInput.current?.click()} className="btn btn-primary"><Upload size={15} aria-hidden="true" /> Restore backup</button><input ref={fileInput} type="file" accept="application/json,.json" onChange={(event) => void restoreBackup(event)} className="sr-only" /></div></div>
+            {notice && <div role={noticeIsError ? "alert" : "status"} aria-live="polite" className={`mt-4 flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-[12px] ${noticeIsError ? "border-[var(--danger)]/25 bg-[var(--danger)]/[.07] text-[var(--danger)]" : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--text-secondary)]"}`}><Check size={15} className="shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />{notice}<button type="button" aria-label="Dismiss message" onClick={() => setNotice("")} className="icon-button ml-auto !min-h-8 !min-w-8">×</button></div>}
           </section>
           <p className="pb-3 text-center text-[11px] text-[var(--text-faint)] xl:text-left">Changes save automatically to this device.</p>
         </div>
@@ -217,8 +287,9 @@ export function SettingsClient() {
   async function addStage() {
     const title = stageLabel.trim();
     if (!title) return;
-    await save({ pipelineStages: [...current.pipelineStages, { id: crypto.randomUUID(), label: title, color: stageColor }] });
+    if (!await save({ pipelineStages: [...current.pipelineStages, { id: crypto.randomUUID(), label: title, color: stageColor }] })) return;
     setStageLabel("");
+    setNoticeIsError(false);
     setNotice("Booking stage added.");
   }
 }
