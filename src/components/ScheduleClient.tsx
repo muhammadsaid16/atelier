@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Users } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Pencil, Trash2, Users, X } from "lucide-react";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
+import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
+import { toast } from "@ui-sdk/react/toast";
 import { db } from "@/src/db";
 import type { Booking } from "@/src/db/schema";
 import { getAvailableSlots } from "@/src/engine/slotGenerator";
@@ -18,9 +21,14 @@ export function ScheduleClient() {
   const [date, setDate] = useState(() => localDate(new Date()));
   const [serviceId, setServiceId] = useState("");
   const [clientId, setClientId] = useState("");
-  const [notice, setNotice] = useState("");
-  const [noticeIsError, setNoticeIsError] = useState(false);
   const [isReserving, setIsReserving] = useState(false);
+  const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [bookingToDelete, setBookingToDelete] = useState<Booking | null>(null);
+  const [editClientId, setEditClientId] = useState("");
+  const [editServiceId, setEditServiceId] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editStartTime, setEditStartTime] = useState("");
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const workspace = useLiveQuery(() => id ? db.workspaces.get(id) : undefined, [id]);
   const services = useLiveQuery(() => id ? db.services.where("workspaceId").equals(id).toArray() : [], [id]) ?? [];
   const clients = useLiveQuery(() => id ? db.clients.where("workspaceId").equals(id).toArray() : [], [id]) ?? [];
@@ -54,12 +62,9 @@ export function ScheduleClient() {
         await db.bookings.add({ id: crypto.randomUUID(), workspaceId: current.id, clientId: freshClient.id, serviceId: freshService.id, date, startTime, endTime, stageId: freshWorkspace.pipelineStages[0]?.id ?? "scheduled", price: freshService.price, isPaid: false, createdAt: new Date().toISOString() });
         return freshClient;
       });
-      setNoticeIsError(false);
-      setNotice(`${current.terminology.bookingSingular} booked for ${reservation.name} at ${startTime}.`);
-      window.setTimeout(() => setNotice(""), 3500);
+      toast.success(`${current.terminology.bookingSingular} booked`, { description: `${reservation.name} at ${startTime}.` });
     } catch (error) {
-      setNoticeIsError(true);
-      setNotice(error instanceof Error ? error.message : "The booking could not be saved. Check available storage and try again.");
+      toast.error("Booking could not be saved", { description: error instanceof Error ? error.message : "Check available storage and try again." });
     } finally {
       setIsReserving(false);
     }
@@ -69,11 +74,71 @@ export function ScheduleClient() {
     try {
       const updated = await db.bookings.update(id, changes);
       if (!updated) throw new Error("This booking could not be found. Refresh the page and try again.");
-      setNoticeIsError(false);
-      setNotice("Booking updated.");
+      toast.success("Booking updated.");
     } catch {
-      setNoticeIsError(true);
-      setNotice("This booking could not be updated. Check available storage and try again.");
+      toast.error("Booking could not be updated", { description: "Check available storage and try again." });
+    }
+  }
+
+  function openBookingEditor(booking: Booking) {
+    setEditingBooking(booking);
+    setEditClientId(booking.clientId);
+    setEditServiceId(booking.serviceId);
+    setEditDate(booking.date);
+    setEditStartTime(booking.startTime);
+  }
+
+  async function saveBookingEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingBooking || isSavingEdit) return;
+    setIsSavingEdit(true);
+    try {
+      const updatedBooking = await db.transaction("rw", db.workspaces, db.services, db.clients, db.bookings, async () => {
+        const [freshWorkspace, freshService, freshClient, freshBooking, sameDayBookings] = await Promise.all([
+          db.workspaces.get(current.id),
+          db.services.get(editServiceId),
+          db.clients.get(editClientId),
+          db.bookings.get(editingBooking.id),
+          db.bookings.where("[workspaceId+date]").equals([current.id, editDate]).toArray(),
+        ]);
+        if (!freshWorkspace || !freshService || freshService.workspaceId !== current.id || !freshClient || freshClient.workspaceId !== current.id || !freshBooking || freshBooking.workspaceId !== current.id) {
+          throw new Error("This appointment is no longer available. Refresh and try again.");
+        }
+        const slot = getAvailableSlots({
+          workspace: freshWorkspace,
+          service: freshService,
+          date: editDate,
+          existingBookings: sameDayBookings.filter((booking) => booking.id !== freshBooking.id),
+        }).find((availableSlot) => availableSlot.startTime === editStartTime && availableSlot.isAvailable);
+        if (!slot) throw new Error("That time is unavailable. Choose an open time during working hours.");
+        const changes: Partial<Booking> = {
+          clientId: freshClient.id,
+          serviceId: freshService.id,
+          date: editDate,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          ...(freshService.id !== freshBooking.serviceId ? { price: freshService.price } : {}),
+        };
+        await db.bookings.update(freshBooking.id, changes);
+        return changes;
+      });
+      setEditingBooking(null);
+      toast.success("Appointment updated", { description: `${updatedBooking.date} at ${updatedBooking.startTime}.` });
+    } catch (error) {
+      toast.error("Appointment could not be updated", { description: error instanceof Error ? error.message : "Check the appointment details and try again." });
+    } finally {
+      setIsSavingEdit(false);
+    }
+  }
+
+  async function deleteBooking(booking: Booking) {
+    try {
+      const existing = await db.bookings.get(booking.id);
+      if (!existing || existing.workspaceId !== current.id) throw new Error("This appointment could not be found.");
+      await db.bookings.delete(booking.id);
+      toast.success("Appointment deleted.");
+    } catch {
+      toast.error("Appointment could not be deleted", { description: "Check available storage and try again." });
     }
   }
 
@@ -87,8 +152,6 @@ export function ScheduleClient() {
         <label className="field-label">{current.terminology.clientSingular}<select className="field-control mt-1.5" value={clientId} onChange={(event) => setClientId(event.target.value)}><option value="">Choose a client…</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select></label>
       </section>
 
-      {notice && <div role={noticeIsError ? "alert" : "status"} aria-live="polite" className={`flex min-h-12 items-center gap-2 rounded-xl border px-4 py-3 text-[13px] ${noticeIsError ? "border-[var(--danger)]/20 bg-[var(--danger)]/[.07] text-[var(--danger)]" : "border-[var(--success)]/20 bg-[var(--success)]/[.07] text-[var(--success)]"}`}><Check size={16} aria-hidden="true" />{notice}</div>}
-
       <section className="panel overflow-hidden">
         <div className="flex flex-col justify-between gap-3 border-b border-[var(--line-soft)] px-5 py-4 sm:flex-row sm:items-center sm:px-6"><div><h2 className="section-title">Available times</h2><p className="section-caption">{dateLabel}{selectedService ? ` · ${selectedService.title}` : ""}</p></div><div className="flex items-center gap-2"><span className="size-2 rounded-full bg-[var(--brand-primary)]" /><span className="text-[12px] text-[var(--text-secondary)]">{available} open {available === 1 ? "time" : "times"}</span></div></div>
         {!services.length ? <EmptySchedule icon="service" title="Add a service to get started" text="Your booking times are calculated from each service’s length, buffer, and capacity." action={{ href: "/settings#services", label: "Set up services" }} />
@@ -99,7 +162,37 @@ export function ScheduleClient() {
         {!clientId && clients.length > 0 && services.length > 0 && !dayClosed && <p className="border-t border-[var(--line-soft)] px-5 py-3 text-[12px] text-[var(--text-muted)]">Choose a client above to enable booking times.</p>}
       </section>
 
-      {!!bookings.length && <section className="panel overflow-hidden"><div className="flex items-center gap-2 border-b border-[var(--line-soft)] px-5 py-4"><Clock3 size={16} className="text-[var(--brand-primary)]" aria-hidden="true" /><h2 className="section-title">Already booked</h2><span className="ml-auto text-[12px] text-[var(--text-muted)]">{bookings.length} total</span></div><ul className="divide-y divide-[var(--line-soft)]">{bookings.toSorted((a, b) => a.startTime.localeCompare(b.startTime)).map((booking) => <li key={booking.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4"><time className="w-12 shrink-0 font-mono text-[13px] font-semibold tabular-nums text-[var(--text-secondary)]">{booking.startTime}</time><span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold">{clients.find((client) => client.id === booking.clientId)?.name ?? "Unknown client"}</span><span className="text-[11px] text-[var(--text-muted)]">{services.find((service) => service.id === booking.serviceId)?.title ?? "Service"} · until {booking.endTime}</span></span><div className="flex flex-wrap items-center gap-2"><label className="sr-only" htmlFor={`stage-${booking.id}`}>Stage for {clients.find((client) => client.id === booking.clientId)?.name ?? "booking"}</label><select id={`stage-${booking.id}`} className="field-control !min-h-9 !w-auto min-w-32 py-1 text-xs" value={current.pipelineStages.some((stage) => stage.id === booking.stageId) ? booking.stageId : ""} onChange={(event) => void updateBooking(booking.id, { stageId: event.target.value })}><option value="" disabled>Choose stage</option>{current.pipelineStages.map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}</select><button type="button" aria-pressed={booking.isPaid} onClick={() => void updateBooking(booking.id, { isPaid: !booking.isPaid })} className={`btn !min-h-9 !px-3 text-xs ${booking.isPaid ? "btn-secondary" : "btn-quiet"}`}>{booking.isPaid ? "Paid" : "Mark paid"}</button></div></li>)}</ul></section>}
+      {!!bookings.length && <section className="panel overflow-hidden"><div className="flex items-center gap-2 border-b border-[var(--line-soft)] px-5 py-4"><Clock3 size={16} className="text-[var(--brand-primary)]" aria-hidden="true" /><h2 className="section-title">Already booked</h2><span className="ml-auto text-[12px] text-[var(--text-muted)]">{bookings.length} total</span></div><ul className="divide-y divide-[var(--line-soft)]">{bookings.toSorted((a, b) => a.startTime.localeCompare(b.startTime)).map((booking) => {
+        const clientName = clients.find((client) => client.id === booking.clientId)?.name ?? "Unknown client";
+        return <li key={booking.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4"><time className="w-12 shrink-0 font-mono text-[13px] font-semibold tabular-nums text-[var(--text-secondary)]">{booking.startTime}</time><span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold">{clientName}</span><span className="text-[11px] text-[var(--text-muted)]">{services.find((service) => service.id === booking.serviceId)?.title ?? "Service"} · until {booking.endTime}</span></span><div className="flex flex-wrap items-center gap-2"><label className="sr-only" htmlFor={`stage-${booking.id}`}>Stage for {clientName}</label><select id={`stage-${booking.id}`} className="field-control !min-h-9 !w-auto min-w-32 py-1 text-xs" value={current.pipelineStages.some((stage) => stage.id === booking.stageId) ? booking.stageId : ""} onChange={(event) => void updateBooking(booking.id, { stageId: event.target.value })}><option value="" disabled>Choose stage</option>{current.pipelineStages.map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}</select><button type="button" aria-pressed={booking.isPaid} onClick={() => void updateBooking(booking.id, { isPaid: !booking.isPaid })} className={`btn !min-h-9 !px-3 text-xs ${booking.isPaid ? "btn-secondary" : "btn-quiet"}`}>{booking.isPaid ? "Paid" : "Mark paid"}</button><button type="button" aria-label={`Edit appointment for ${clientName}`} onClick={() => openBookingEditor(booking)} className="icon-button !min-h-11 !min-w-11"><Pencil size={15} aria-hidden="true" /></button><button type="button" aria-label={`Delete appointment for ${clientName}`} onClick={() => setBookingToDelete(booking)} className="icon-button !min-h-11 !min-w-11 text-[var(--text-faint)] hover:!text-[var(--danger)]"><Trash2 size={15} aria-hidden="true" /></button></div></li>;
+      })}</ul></section>}
+
+      <Dialog open={Boolean(editingBooking)} onOpenChange={(isOpen) => { if (!isOpen) setEditingBooking(null); }}>
+        <DialogBackdrop className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[3px] data-ending-style:opacity-0 data-starting-style:opacity-0 transition-opacity duration-200" />
+        <DialogContent initialFocus="#edit-appointment-client" className="fixed inset-0 z-50 m-auto max-h-[90dvh] w-[min(560px,calc(100vw-2rem))] overflow-y-auto rounded-[24px] border border-[var(--line)] bg-[var(--surface-1)] p-5 shadow-[0_30px_100px_rgba(0,0,0,.5)] sm:p-7">
+          <div className="mb-6 flex items-start justify-between gap-4"><div><div className="eyebrow mb-2">Appointment details</div><DialogTitle className="text-[21px] font-semibold tracking-[-.03em]">Edit appointment</DialogTitle><DialogDescription className="mt-1.5 text-[13px] text-[var(--text-muted)]">The new time must fit your working hours and be available for this service.</DialogDescription></div><DialogClose type="button" aria-label="Close appointment editor" className="icon-button"><X size={18} aria-hidden="true" /></DialogClose></div>
+          <form onSubmit={(event) => void saveBookingEdit(event)} className="space-y-4">
+            <label className="field-label" htmlFor="edit-appointment-client">Client<select id="edit-appointment-client" className="field-control mt-1.5" required value={editClientId} onChange={(event) => setEditClientId(event.target.value)}>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select></label>
+            <label className="field-label" htmlFor="edit-appointment-service">Service<select id="edit-appointment-service" className="field-control mt-1.5" required value={editServiceId} onChange={(event) => setEditServiceId(event.target.value)}>{services.map((service) => <option key={service.id} value={service.id}>{service.title} · {service.durationMins} min</option>)}</select></label>
+            <div className="grid gap-4 sm:grid-cols-2"><label className="field-label" htmlFor="edit-appointment-date">Date<input id="edit-appointment-date" type="date" className="field-control mt-1.5" required value={editDate} onChange={(event) => setEditDate(event.target.value)} /></label><label className="field-label" htmlFor="edit-appointment-time">Start time<input id="edit-appointment-time" type="time" className="field-control mt-1.5" required value={editStartTime} onChange={(event) => setEditStartTime(event.target.value)} /></label></div>
+            <div className="flex flex-col-reverse gap-2 border-t border-[var(--line-soft)] pt-4 sm:flex-row sm:justify-end"><DialogClose type="button" className="btn btn-secondary">Cancel</DialogClose><button type="submit" disabled={isSavingEdit} className="btn btn-primary">{isSavingEdit ? "Saving…" : "Save changes"}</button></div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={Boolean(bookingToDelete)} onOpenChange={(isOpen, details) => {
+        if (isOpen) return;
+        const target = bookingToDelete;
+        setBookingToDelete(null);
+        if (details.returnValue === "confirm" && target) void deleteBooking(target);
+      }}>
+        <AlertDialogBackdrop className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-[3px] data-ending-style:opacity-0 data-starting-style:opacity-0 transition-opacity duration-200" />
+        <AlertDialogContent className="fixed inset-0 z-[60] m-auto w-[min(440px,calc(100vw-2rem))] rounded-[22px] border border-[var(--line)] bg-[var(--surface-1)] p-5 shadow-[0_30px_100px_rgba(0,0,0,.5)] sm:p-6">
+          <AlertDialogTitle className="text-[18px] font-semibold">Delete this appointment?</AlertDialogTitle>
+          <AlertDialogDescription className="mt-2 text-[13px] leading-5 text-[var(--text-muted)]">The appointment for {clients.find((client) => client.id === bookingToDelete?.clientId)?.name ?? "this client"} on {bookingToDelete?.date} at {bookingToDelete?.startTime} will be permanently removed.</AlertDialogDescription>
+          <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AlertDialogClose className="btn btn-secondary">Keep appointment</AlertDialogClose><AlertDialogClose value="confirm" className="btn border border-[var(--danger)] bg-[var(--danger)] px-4 text-white hover:brightness-95">Delete appointment</AlertDialogClose></div>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

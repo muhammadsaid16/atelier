@@ -4,6 +4,7 @@ import { type ChangeEvent, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { ArrowDown, ArrowUp, Check, Download, Moon, Palette, Plus, Sun, Trash2, Upload, Trees } from "lucide-react";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
+import { toast } from "@ui-sdk/react/toast";
 import { db, exportDatabase, importDatabase } from "@/src/db";
 import type { CustomFieldDef, CustomFieldType, Service, WorkingHours } from "@/src/db/schema";
 import { type AppTheme, useWorkspaceStore } from "@/src/store/useWorkspaceStore";
@@ -25,8 +26,6 @@ export function SettingsClient() {
   const workspace = useLiveQuery(() => activeId ? db.workspaces.get(activeId) : undefined, [activeId]);
   const services = useLiveQuery(() => activeId ? db.services.where("workspaceId").equals(activeId).toArray() : [], [activeId]) ?? [];
   const fileInput = useRef<HTMLInputElement>(null);
-  const [notice, setNotice] = useState("");
-  const [noticeIsError, setNoticeIsError] = useState(false);
   const [fieldType, setFieldType] = useState<CustomFieldType>("text");
   const [fieldLabel, setFieldLabel] = useState("");
   const [stageLabel, setStageLabel] = useState("");
@@ -37,30 +36,23 @@ export function SettingsClient() {
   const current = workspace;
   const save = async (changes: Partial<typeof current>) => {
     if (changes.workingHours && Object.values(changes.workingHours).some((day) => day.enabled && day.start >= day.end)) {
-      setNoticeIsError(true);
-      setNotice("An open day must close after it opens.");
+      toast.error("Invalid working hours", { description: "An open day must close after it opens." });
       return false;
     }
     try {
       const updated = await db.workspaces.update(current.id, changes);
       if (!updated) throw new Error("Workspace not found");
-      setNoticeIsError(false);
-      setNotice("");
       return true;
     } catch {
-      setNoticeIsError(true);
-      setNotice("Settings could not be saved. Check available storage and try again.");
+      toast.error("Settings could not be saved", { description: "Check available storage and try again." });
       return false;
     }
   };
   const persist = async (write: () => Promise<unknown>) => {
     try {
       await write();
-      setNotice("");
-      setNoticeIsError(false);
     } catch {
-      setNoticeIsError(true);
-      setNotice("Changes could not be saved. Check available storage and try again.");
+      toast.error("Changes could not be saved", { description: "Check available storage and try again." });
     }
   };
   const updateField = (id: string, changes: Partial<CustomFieldDef>) => save({ customFields: current.customFields.map((field) => field.id === id ? { ...field, ...changes } : field) });
@@ -74,11 +66,9 @@ export function SettingsClient() {
       link.download = `atelier-os-backup-${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
       URL.revokeObjectURL(url);
-      setNoticeIsError(false);
-      setNotice("Backup downloaded. Keep it somewhere safe.");
+      toast.success("Backup downloaded", { description: "Keep it somewhere safe." });
     } catch {
-      setNoticeIsError(true);
-      setNotice("The backup could not be exported. Check available storage and try again.");
+      toast.error("Backup could not be exported", { description: "Check available storage and try again." });
     }
   }
 
@@ -94,11 +84,9 @@ export function SettingsClient() {
       } else {
         setActiveWorkspace(null);
       }
-      setNoticeIsError(false);
-      setNotice("Backup restored successfully.");
+      toast.success("Backup restored successfully.");
     } catch (error) {
-      setNoticeIsError(true);
-      setNotice(error instanceof Error ? error.message : "We couldn’t restore this backup. Choose a valid Atelier OS JSON export.");
+      toast.error("Backup could not be restored", { description: error instanceof Error ? error.message : "Choose a valid Atelier OS JSON export." });
     } finally { event.target.value = ""; }
   }
 
@@ -109,7 +97,7 @@ export function SettingsClient() {
     const field: CustomFieldDef = { id: crypto.randomUUID(), key: `${key}_${Math.random().toString(36).slice(2, 5)}`, label: text, type: fieldType, required: false, showInBooking: false, ...(fieldType === "select" ? { options: ["Option 1", "Option 2"] } : {}) };
     if (!await save({ customFields: [...current.customFields, field] })) return;
     setFieldLabel("");
-    setNotice("Client field added.");
+    toast.success("Client field added.");
   }
 
   async function addService() {
@@ -119,11 +107,9 @@ export function SettingsClient() {
     try {
       await db.services.add(service);
       setServiceTitle("");
-      setNoticeIsError(false);
-      setNotice("Service added.");
+      toast.success("Service added.");
     } catch {
-      setNoticeIsError(true);
-      setNotice("Service could not be saved. Check available storage and try again.");
+      toast.error("Service could not be saved", { description: "Check available storage and try again." });
     }
   }
 
@@ -134,11 +120,9 @@ export function SettingsClient() {
         await db.workspaces.update(current.id, { pipelineStages: remainingStages });
         await db.bookings.where("workspaceId").equals(current.id).filter((booking) => booking.stageId === stageId).modify({ stageId: remainingStages[0]?.id ?? "scheduled" });
       });
-      setNoticeIsError(false);
-      setNotice("Booking stage removed.");
+      toast.success("Booking stage removed.");
     } catch {
-      setNoticeIsError(true);
-      setNotice("The stage could not be removed. Check available storage and try again.");
+      toast.error("Stage could not be removed", { description: "Check available storage and try again." });
     }
   }
 
@@ -257,7 +241,6 @@ export function SettingsClient() {
           <section id="backup" className="panel scroll-mt-28 p-5 sm:p-6">
             <SectionHeader title="Backup & restore" description="Take a portable copy of everything stored in this browser." />
             <div className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-4 sm:flex-row sm:items-center sm:p-5"><div className="max-w-[440px]"><h3 className="text-[13px] font-semibold">Your records, in your hands</h3><p className="mt-1.5 text-[12px] leading-5 text-[var(--text-muted)]">Export workspaces, services, clients, and bookings as JSON. Restoring a backup replaces the data currently on this device.</p><p className="mt-2 text-[11px] leading-5 text-[var(--text-muted)]">Data in this browser and exported backup files are not encrypted by the app. They may contain private client or health information, so secure this device and any backup copies.</p></div><div className="flex shrink-0 flex-wrap gap-2"><button type="button" onClick={() => void exportBackup()} className="btn btn-secondary"><Download size={15} aria-hidden="true" /> Export JSON</button><button type="button" onClick={() => fileInput.current?.click()} className="btn btn-primary"><Upload size={15} aria-hidden="true" /> Restore backup</button><input ref={fileInput} type="file" accept="application/json,.json" onChange={(event) => void restoreBackup(event)} className="sr-only" /></div></div>
-            {notice && <div role={noticeIsError ? "alert" : "status"} aria-live="polite" className={`mt-4 flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-[12px] ${noticeIsError ? "border-[var(--danger)]/25 bg-[var(--danger)]/[.07] text-[var(--danger)]" : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--text-secondary)]"}`}><Check size={15} className="shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />{notice}<button type="button" aria-label="Dismiss message" onClick={() => setNotice("")} className="icon-button ml-auto !min-h-8 !min-w-8">×</button></div>}
           </section>
           <p className="pb-3 text-center text-[11px] text-[var(--text-faint)] xl:text-left">Changes save automatically to this device.</p>
         </div>
@@ -289,8 +272,7 @@ export function SettingsClient() {
     if (!title) return;
     if (!await save({ pipelineStages: [...current.pipelineStages, { id: crypto.randomUUID(), label: title, color: stageColor }] })) return;
     setStageLabel("");
-    setNoticeIsError(false);
-    setNotice("Booking stage added.");
+    toast.success("Booking stage added.");
   }
 }
 

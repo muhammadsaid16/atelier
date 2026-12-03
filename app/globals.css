@@ -131,6 +131,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 ::selection { background: color-mix(in srgb, var(--brand-primary) 35%, transparent); color: white; }
 
+[data-slot="toast"] [data-toast-icon] { display: none; }
+[data-slot="toast"][data-type="success"] [data-toast-icon="success"],
+[data-slot="toast"][data-type="info"] [data-toast-icon="info"],
+[data-slot="toast"][data-type="warning"] [data-toast-icon="warning"],
+[data-slot="toast"][data-type="error"] [data-toast-icon="error"],
+[data-slot="toast"][data-type="loading"] [data-toast-icon="loading"] { display: block; }
+[data-slot="toast"][data-type="error"] [data-toast-icon] { color: var(--danger); }
+[data-slot="toast"][data-type="warning"] [data-toast-icon] { color: var(--accent-warm); }
+
 .app-canvas {
   background:
     radial-gradient(ellipse at 65% -20%, color-mix(in srgb, var(--brand-primary) 7%, transparent), transparent 45%),
