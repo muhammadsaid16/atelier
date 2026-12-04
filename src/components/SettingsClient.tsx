@@ -13,7 +13,7 @@ const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const sections = [{ id: "appearance", label: "Appearance" }, { id: "identity", label: "Workspace" }, { id: "hours", label: "Working hours" }, { id: "services", label: "Services" }, { id: "fields", label: "Client fields" }, { id: "stages", label: "Booking stages" }, { id: "backup", label: "Backup & restore" }];
 const themes: { id: AppTheme; label: string; description: string; icon: typeof Sun }[] = [
   { id: "light", label: "Light", description: "Bright, clear surfaces", icon: Sun },
-  { id: "dark", label: "Dark", description: "A calm, low-light workspace", icon: Moon },
+  { id: "dark", label: "Dark", description: "Dark backgrounds with light text", icon: Moon },
   { id: "forest", label: "Forest", description: "Deep green with soft contrast", icon: Trees },
   { id: "sand", label: "Sand", description: "Warm, natural tones", icon: Palette },
 ];
@@ -140,7 +140,7 @@ export function SettingsClient() {
 
   return (
     <div className="space-y-7 sm:space-y-8">
-      <section><div className="eyebrow mb-3">Workspace setup</div><h1 className="page-title">Make this space yours.</h1><p className="mt-3 max-w-[620px] text-[14px] leading-6 text-[var(--text-muted)]">Tune your business language, availability, services, and the details you keep about each client.</p></section>
+      <section><div className="eyebrow mb-3">Workspace setup</div><h1 className="page-title">Workspace settings</h1><p className="mt-3 max-w-[620px] text-[14px] leading-6 text-[var(--text-muted)]">Set your business name and terms, manage services, and choose what you save for each client.</p></section>
 
       <div className="grid gap-5 xl:grid-cols-[205px_minmax(0,1fr)] xl:gap-8">
         <nav aria-label="Settings sections" className="sticky top-[68px] z-10 -mx-4 flex gap-1 overflow-x-auto border-y border-[var(--line-soft)] bg-[var(--app-bg)]/95 px-4 py-2 backdrop-blur-xl sm:-mx-7 sm:px-7 xl:static xl:mx-0 xl:block xl:h-fit xl:space-y-1 xl:overflow-visible xl:border-0 xl:bg-transparent xl:p-0 xl:backdrop-blur-none">
@@ -150,7 +150,7 @@ export function SettingsClient() {
 
         <div className="min-w-0 space-y-5 sm:space-y-6">
           <section id="appearance" className="panel scroll-mt-28 p-5 sm:p-6">
-            <SectionHeader title="Appearance" description="Choose the colors and lighting that feel right for your workspace." />
+            <SectionHeader title="Appearance" description="Choose a theme for your workspace." />
             <RadioGroup
               aria-label="Appearance theme"
               value={theme}
@@ -173,7 +173,7 @@ export function SettingsClient() {
           </section>
 
           <section id="identity" className="panel scroll-mt-28 p-5 sm:p-6">
-            <SectionHeader title="Workspace identity" description="The name and language your team sees." />
+            <SectionHeader title="Workspace identity" description="Set your business name, currency, and terms." />
             <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
               <SettingInput label="Business name"><input className="field-control mt-1.5" maxLength={80} value={current.name} onChange={(event) => void save({ name: event.target.value })} /></SettingInput>
               <SettingInput label="Currency"><select className="field-control mt-1.5" value={current.currency} onChange={(event) => void save({ currency: event.target.value })}>{["EGP", "USD", "EUR", "GBP", "SAR", "AED"].map((currency) => <option key={currency}>{currency}</option>)}</select></SettingInput>
@@ -185,7 +185,7 @@ export function SettingsClient() {
           </section>
 
           <section id="hours" className="panel scroll-mt-28 p-5 sm:p-6">
-            <SectionHeader title="Working hours" description="Let the schedule know when you’re available." />
+            <SectionHeader title="Working hours" description="Choose the days and times clients can book." />
             <div className="divide-y divide-[var(--line-soft)]">
               {days.map((dayName, index) => {
                 const day = current.workingHours[index as keyof WorkingHours];
@@ -213,7 +213,7 @@ export function SettingsClient() {
           </section>
 
           <section id="fields" className="panel scroll-mt-28 p-5 sm:p-6">
-            <SectionHeader title="Client fields" description="Collect only the information that helps you do your work." />
+            <SectionHeader title="Client fields" description="Choose what information to save for each client." />
             {current.customFields.length ? <div className="space-y-2.5">{current.customFields.map((field, index) => <div key={field.id} className="grid gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-3 sm:grid-cols-[minmax(0,1fr)_130px_auto] sm:items-center">
               <div className="flex min-w-0 items-center gap-2.5"><div className="flex flex-col"><button type="button" aria-label={`Move ${field.label} up`} disabled={index === 0} onClick={() => moveField(index, -1)} className="grid size-6 place-items-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-3)] disabled:opacity-30"><ArrowUp size={13} aria-hidden="true" /></button><button type="button" aria-label={`Move ${field.label} down`} disabled={index === current.customFields.length - 1} onClick={() => moveField(index, 1)} className="grid size-6 place-items-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-3)] disabled:opacity-30"><ArrowDown size={13} aria-hidden="true" /></button></div><div className="min-w-0 flex-1"><label htmlFor={`field-${field.id}`} className="sr-only">Field label</label><input id={`field-${field.id}`} className="w-full bg-transparent text-[13px] font-semibold outline-none" value={field.label} onChange={(event) => updateField(field.id, { label: event.target.value })} /><span className="mt-0.5 block truncate text-[11px] text-[var(--text-faint)]">{field.key}</span></div></div>
               <label className="sr-only" htmlFor={`type-${field.id}`}>Type for {field.label}</label><select id={`type-${field.id}`} className="field-control !min-h-10" value={field.type} onChange={(event) => { const type = event.target.value as CustomFieldType; updateField(field.id, { type, ...(type === "select" && !field.options ? { options: ["Option 1", "Option 2"] } : {}) }); }}>{["text", "number", "select", "date", "textarea", "checkbox"].map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}</select>
@@ -224,7 +224,7 @@ export function SettingsClient() {
           </section>
 
           <section id="stages" className="panel scroll-mt-28 p-5 sm:p-6">
-            <SectionHeader title="Booking stages" description="Name the steps you use to track a booking." />
+            <SectionHeader title="Booking stages" description="Name the stages you use to track bookings." />
             {current.pipelineStages.length ? <div className="space-y-2">{current.pipelineStages.map((stage, index) => <div key={stage.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2 sm:flex-nowrap sm:gap-3 sm:p-2.5">
               <label className="sr-only" htmlFor={`stage-color-${stage.id}`}>Color for {stage.label}</label><input id={`stage-color-${stage.id}`} type="color" className="size-9 cursor-pointer rounded-lg border border-[var(--line)] bg-transparent p-1" value={stage.color} onChange={(event) => void save({ pipelineStages: current.pipelineStages.map((item) => item.id === stage.id ? { ...item, color: event.target.value } : item) })} />
               <label className="sr-only" htmlFor={`stage-label-${stage.id}`}>Stage label</label><input id={`stage-label-${stage.id}`} className="h-10 min-w-[130px] flex-1 bg-transparent px-1 text-[13px] font-medium outline-none" value={stage.label} onChange={(event) => void save({ pipelineStages: current.pipelineStages.map((item) => item.id === stage.id ? { ...item, label: event.target.value } : item) })} />
@@ -239,8 +239,8 @@ export function SettingsClient() {
           </section>
 
           <section id="backup" className="panel scroll-mt-28 p-5 sm:p-6">
-            <SectionHeader title="Backup & restore" description="Take a portable copy of everything stored in this browser." />
-            <div className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-4 sm:flex-row sm:items-center sm:p-5"><div className="max-w-[440px]"><h3 className="text-[13px] font-semibold">Your records, in your hands</h3><p className="mt-1.5 text-[12px] leading-5 text-[var(--text-muted)]">Export workspaces, services, clients, and bookings as JSON. Restoring a backup replaces the data currently on this device.</p><p className="mt-2 text-[11px] leading-5 text-[var(--text-muted)]">Data in this browser and exported backup files are not encrypted by the app. They may contain private client or health information, so secure this device and any backup copies.</p></div><div className="flex shrink-0 flex-wrap gap-2"><button type="button" onClick={() => void exportBackup()} className="btn btn-secondary"><Download size={15} aria-hidden="true" /> Export JSON</button><button type="button" onClick={() => fileInput.current?.click()} className="btn btn-primary"><Upload size={15} aria-hidden="true" /> Restore backup</button><input ref={fileInput} type="file" accept="application/json,.json" onChange={(event) => void restoreBackup(event)} className="sr-only" /></div></div>
+            <SectionHeader title="Backup & restore" description="Export your browser data or restore it from a backup file." />
+            <div className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-4 sm:flex-row sm:items-center sm:p-5"><div className="max-w-[440px]"><h3 className="text-[13px] font-semibold">Back up or restore your data</h3><p className="mt-1.5 text-[12px] leading-5 text-[var(--text-muted)]">Export workspaces, services, clients, and bookings as JSON. Restoring a backup replaces the data on this device.</p><p className="mt-2 text-[11px] leading-5 text-[var(--text-muted)]">The app does not encrypt browser data or backup files. They may contain private client or health information. Keep this device and any backup files secure.</p></div><div className="flex shrink-0 flex-wrap gap-2"><button type="button" onClick={() => void exportBackup()} className="btn btn-secondary"><Download size={15} aria-hidden="true" /> Export JSON</button><button type="button" onClick={() => fileInput.current?.click()} className="btn btn-primary"><Upload size={15} aria-hidden="true" /> Restore backup</button><input ref={fileInput} type="file" accept="application/json,.json" onChange={(event) => void restoreBackup(event)} className="sr-only" /></div></div>
           </section>
           <p className="pb-3 text-center text-[11px] text-[var(--text-faint)] xl:text-left">Changes save automatically to this device.</p>
         </div>

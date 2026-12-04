@@ -42,30 +42,30 @@ export function Onboarding() {
 
         <div id="setup" className="grid items-start gap-8 pt-8 sm:pt-10 lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)] lg:gap-14 lg:pt-12 xl:gap-20">
           <section className="lg:pt-5">
-            <div className="eyebrow mb-4 flex items-center gap-2"><span className="size-1.5 rounded-full bg-current" /> A better rhythm for your work</div>
-            <h1 className="max-w-[520px] text-[clamp(2.65rem,5.5vw,4.65rem)] font-semibold leading-[.99] tracking-[-.067em]">Make room for the work that <span className="text-[var(--brand-primary)]">matters.</span></h1>
-            <p className="mt-5 max-w-[440px] text-[15px] leading-7 text-[var(--text-secondary)]">Keep bookings, client details, and your day in one clear place. Start with a setup that fits the way you work.</p>
+            <div className="eyebrow mb-4 flex items-center gap-2"><span className="size-1.5 rounded-full bg-current" /> Bookings and clients, in one place</div>
+            <h1 className="max-w-[520px] text-[clamp(2.65rem,5.5vw,4.65rem)] font-semibold leading-[.99] tracking-[-.067em]">Bookings and client records, <span className="text-[var(--brand-primary)]">in one place.</span></h1>
+            <p className="mt-5 max-w-[440px] text-[15px] leading-7 text-[var(--text-secondary)]">Manage appointments and client records in one place. Choose a setup, name your workspace, and start adding bookings.</p>
 
             <div className="mt-7 grid max-w-[480px] gap-2 sm:grid-cols-3 lg:mt-9">
               {[
-                { icon: CalendarDays, title: "Bookings", detail: "A calmer schedule" },
-                { icon: UsersRound, title: "Clients", detail: "Every detail close" },
-                { icon: Clock3, title: "Your time", detail: "Work on your terms" },
+                { icon: CalendarDays, title: "Bookings", detail: "View your schedule" },
+                { icon: UsersRound, title: "Clients", detail: "Save client records" },
+                { icon: Clock3, title: "Availability", detail: "Set working hours" },
               ].map(({ icon: Icon, title, detail }) => <div key={title} className="flex items-center gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-1)]/65 p-3 sm:block sm:p-3.5"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--surface-3)] text-[var(--brand-primary)]"><Icon size={16} aria-hidden="true" /></span><span className="min-w-0"><span className="block text-[12px] font-semibold">{title}</span><span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">{detail}</span></span></div>)}
             </div>
 
             <div aria-hidden="true" className="panel-raised mt-7 hidden max-w-[480px] overflow-hidden p-5 shadow-[0_14px_40px_rgba(25,50,35,.07)] lg:block">
-              <div className="flex items-center justify-between gap-3"><div><p className="eyebrow !text-[10px] !tracking-[.12em]">A workspace preview</p><h2 className="mt-1 text-[15px] font-semibold tracking-[-.02em]">Your day, at a glance</h2></div><span className="rounded-full border border-[var(--line-soft)] bg-[var(--surface-1)] px-2.5 py-1 text-[10px] text-[var(--text-muted)]">EXAMPLE</span></div>
+              <div className="flex items-center justify-between gap-3"><div><p className="eyebrow !text-[10px] !tracking-[.12em]">Schedule preview</p><h2 className="mt-1 text-[15px] font-semibold tracking-[-.02em]">Example day</h2></div><span className="rounded-full border border-[var(--line-soft)] bg-[var(--surface-1)] px-2.5 py-1 text-[10px] text-[var(--text-muted)]">EXAMPLE</span></div>
               <div className="mt-5 space-y-2.5">
-                {[{ time: "09:00", title: "Consultation", meta: "Client appointment", tone: "bg-[var(--brand-primary)]" }, { time: "11:30", title: "Project review", meta: "45 minutes", tone: "bg-sky-400/80" }, { time: "14:00", title: "Focus time", meta: "A little breathing room", tone: "bg-[var(--success)]/70" }].map((item) => <div key={item.time} className="grid grid-cols-[44px_1fr] items-center gap-3"><span className="text-[10px] font-medium tabular-nums text-[var(--text-faint)]">{item.time}</span><div className="flex min-h-[50px] items-center gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-1)] px-3"><span className={`h-7 w-1 shrink-0 rounded-full ${item.tone}`} /><span className="min-w-0 flex-1"><span className="block text-[12px] font-semibold">{item.title}</span><span className="block text-[10px] text-[var(--text-muted)]">{item.meta}</span></span><ArrowRight size={14} className="text-[var(--text-faint)]" /></div></div>)}
+                {[{ time: "09:00", title: "Consultation", meta: "Client appointment", tone: "bg-[var(--brand-primary)]" }, { time: "11:30", title: "Project review", meta: "45 minutes", tone: "bg-sky-400/80" }, { time: "14:00", title: "Focus time", meta: "Available", tone: "bg-[var(--success)]/70" }].map((item) => <div key={item.time} className="grid grid-cols-[44px_1fr] items-center gap-3"><span className="text-[10px] font-medium tabular-nums text-[var(--text-faint)]">{item.time}</span><div className="flex min-h-[50px] items-center gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-1)] px-3"><span className={`h-7 w-1 shrink-0 rounded-full ${item.tone}`} /><span className="min-w-0 flex-1"><span className="block text-[12px] font-semibold">{item.title}</span><span className="block text-[10px] text-[var(--text-muted)]">{item.meta}</span></span><ArrowRight size={14} className="text-[var(--text-faint)]" /></div></div>)}
               </div>
             </div>
 
-            <p className="mt-5 flex items-center gap-2 text-[12px] text-[var(--text-muted)]"><span className="grid size-5 place-items-center rounded-full bg-[var(--success)]/10 text-[var(--success)]"><Check size={12} strokeWidth={2.5} aria-hidden="true" /></span>Your data stays on this device. No account required.</p>
+            <p className="mt-5 flex items-center gap-2 text-[12px] text-[var(--text-muted)]"><span className="grid size-5 place-items-center rounded-full bg-[var(--success)]/10 text-[var(--success)]"><Check size={12} strokeWidth={2.5} aria-hidden="true" /></span>Your data stays in this browser. No account required.</p>
           </section>
 
           <section aria-labelledby="business-type" className="rounded-[24px] border border-[var(--line)] bg-[var(--surface-1)] p-4 shadow-[0_24px_70px_rgba(25,50,35,.10)] sm:p-6 lg:p-7">
-            <div className="mb-6 flex items-start justify-between gap-4 border-b border-[var(--line-soft)] pb-5 sm:mb-7 sm:pb-6"><div><div className="mb-2 inline-flex items-center gap-2 rounded-full bg-[var(--surface-3)] px-2.5 py-1 text-[10px] font-semibold tracking-[.06em] text-[var(--text-muted)]"><span className="size-1.5 rounded-full bg-[var(--brand-primary)]" /> YOUR FIRST STEP</div><h2 id="business-type" className="text-[20px] font-semibold tracking-[-.035em] sm:text-[22px]">What kind of work do you do?</h2><p className="mt-1.5 text-[13px] text-[var(--text-muted)]">Pick a starting point. Make it yours as you go.</p></div><span className="mt-1 hidden rounded-full border border-[var(--line)] px-2.5 py-1 text-[10px] text-[var(--text-muted)] sm:inline">5 options</span></div>
+            <div className="mb-6 flex items-start justify-between gap-4 border-b border-[var(--line-soft)] pb-5 sm:mb-7 sm:pb-6"><div><div className="mb-2 inline-flex items-center gap-2 rounded-full bg-[var(--surface-3)] px-2.5 py-1 text-[10px] font-semibold tracking-[.06em] text-[var(--text-muted)]"><span className="size-1.5 rounded-full bg-[var(--brand-primary)]" /> STEP 1</div><h2 id="business-type" className="text-[20px] font-semibold tracking-[-.035em] sm:text-[22px]">Choose a workspace type</h2><p className="mt-1.5 text-[13px] text-[var(--text-muted)]">Start with a preset. You can change it later.</p></div><span className="mt-1 hidden rounded-full border border-[var(--line)] px-2.5 py-1 text-[10px] text-[var(--text-muted)] sm:inline">5 options</span></div>
             <div className="grid gap-3 sm:grid-cols-2">
               {(Object.entries(verticalPresets) as [VerticalPreset, (typeof verticalPresets)[VerticalPreset]][]).map(([key, preset]) => {
                 const Icon = icons[key];
@@ -90,10 +90,10 @@ export function Onboarding() {
             </div>
 
             <div className="mt-6 border-t border-[var(--line-soft)] pt-5 sm:mt-7 sm:pt-6">
-              <label htmlFor="business-name" className="field-label">Name your workspace</label>
-              <p className="mt-1 text-[12px] text-[var(--text-muted)]">You can always change this later.</p>
+              <label htmlFor="business-name" className="field-label">Workspace name</label>
+              <p className="mt-1 text-[12px] text-[var(--text-muted)]">Change the name later in settings.</p>
               <form onSubmit={(event) => { event.preventDefault(); void start(); }} className="mt-3 flex flex-col gap-2.5 sm:flex-row"><input id="business-name" className="field-control min-w-0 flex-1" value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Northside Studio" autoComplete="organization" maxLength={80} /><button type="submit" disabled={saving} className="btn btn-primary min-h-[48px] shrink-0 px-5">{saving ? "Creating workspace…" : "Create my workspace"}<ArrowRight size={16} aria-hidden="true" /></button></form>
-              <p className="mt-4 flex items-start gap-2 text-[11px] leading-5 text-[var(--text-faint)]"><LockKeyhole size={13} className="mt-0.5 shrink-0 text-[var(--success)]" aria-hidden="true" /><span>Your information stays in this browser. No account or cloud sync required.</span></p>
+              <p className="mt-4 flex items-start gap-2 text-[11px] leading-5 text-[var(--text-faint)]"><LockKeyhole size={13} className="mt-0.5 shrink-0 text-[var(--success)]" aria-hidden="true" /><span>Data is stored in this browser. No account is needed.</span></p>
             </div>
           </section>
         </div>
